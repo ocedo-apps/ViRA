@@ -22,6 +22,8 @@ import androidx.work.*
 import com.dinatid.arbetslogg.R
 import com.dinatid.arbetslogg.WorkLog
 import com.dinatid.arbetslogg.data.TimeRepository
+import com.dinatid.arbetslogg.service.WiFiService
+import com.dinatid.arbetslogg.service.WifiTracking
 import com.dinatid.arbetslogg.worker.MonthlyExportWorker
 import com.dinatid.arbetslogg.worker.WiFiBackupWorker
 import androidx.lifecycle.lifecycleScope
@@ -73,26 +75,6 @@ class MainActivity : AppCompatActivity() {
         checkIntentForGapDialog(intent)
         checkIntentForOvertimeDialog(intent)
 
-        // --- STARTA BARA TJÄNSTEN OM APPINSTÄLLNINGEN ÄR GODKÄND ---
-        if (ContextCompat.checkSelfPermission(
-                this,
-                android.Manifest.permission.ACCESS_FINE_LOCATION
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            val serviceIntent = Intent(this, com.dinatid.arbetslogg.service.WiFiService::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                startForegroundService(serviceIntent)
-            } else {
-                startService(serviceIntent)
-            }
-            
-            // NYTT: Tvinga en direkt Wi-Fi-koll så att statusen är rätt direkt när appen öppnas
-            val forceIntent = Intent(this, com.dinatid.arbetslogg.service.WiFiService::class.java).apply {
-                action = "FORCE_CHECK"
-            }
-            startService(forceIntent)
-        }
-
         // --- HÄMTA BOTENMENYNS LAYOUTER ---
         val btnNavDashboard = findViewById<LinearLayout>(R.id.btnNavDashboard)
         val btnNavHistory = findViewById<LinearLayout>(R.id.btnNavHistory)
@@ -142,6 +124,24 @@ class MainActivity : AppCompatActivity() {
             ExistingPeriodicWorkPolicy.KEEP,
             exportRequest
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!WifiTracking.hasFineLocation(this) || !WifiTracking.isLocationEnabled(this)) return
+
+        val intent = Intent(this, WiFiService::class.java).setAction(WiFiService.ACTION_FORCE_CHECK)
+        if (WiFiService.isRunning) {
+            startService(intent)
+        } else {
+            try {
+                ContextCompat.startForegroundService(this, intent)
+            } catch (e: IllegalStateException) {
+                android.util.Log.w("ViRA_WIFI", "Kunde inte starta Wi-Fi-vakten", e)
+            } catch (e: SecurityException) {
+                android.util.Log.w("ViRA_WIFI", "Saknar platsbehörighet för Wi-Fi-vakten", e)
+            }
+        }
     }
 
     @SuppressLint("NewApi")
@@ -234,17 +234,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun checkIntentForProactiveGap(intent: Intent?) {
         if (intent?.getBooleanExtra("show_proactive_gap", false) == true) {
-            val disconnectTime = intent.getLongExtra("disconnect_time", System.currentTimeMillis())
+            val disconnectTime = intent.getLongExtra(WiFiService.EXTRA_DISCONNECT_TIME, 0L)
             intent.removeExtra("show_proactive_gap")
-            showProactiveGapDialog(disconnectTime)
+            if (disconnectTime != 0L && disconnectTime == WifiTracking.pendingDisconnect(this)) {
+                showProactiveGapDialog(disconnectTime)
+            }
         }
     }
 
     private fun showProactiveGapDialog(disconnectTime: Long) {
         if (activeProactiveDialog != null && activeProactiveDialog?.isShowing == true) return
-
-        // Säkerhetskoll för tidsstämpel
-        val effectiveDisconnectTime = if (disconnectTime <= 0) System.currentTimeMillis() else disconnectTime
 
         val dialogView = layoutInflater.inflate(R.layout.layout_dialog_proactive, null)
         val btnQuickLunch = dialogView.findViewById<android.widget.Button>(R.id.btnQuickLunch)
@@ -265,29 +264,11 @@ class MainActivity : AppCompatActivity() {
         btnClose.setOnClickListener { activeProactiveDialog?.dismiss() }
 
         btnQuickLunch.setOnClickListener {
-            lifecycleScope.launch {
-                val repo = TimeRepository.getInstance(applicationContext)
-                val lastLog = repo.getLastLog()
-                if (lastLog?.type == WorkLog.TYPE_IN) {
-                    repo.insertLog(WorkLog(type = WorkLog.TYPE_OUT_AUTO, timestamp = effectiveDisconnectTime, ssid = lastLog.ssid, comment = getString(R.string.calendar_lunch)))
-                }
-                terminateCountdownInService()
-                viewModel.refreshData(0, -1)
-                activeProactiveDialog?.dismiss()
-            }
+            submitPendingLogout(disconnectTime, getString(R.string.calendar_lunch))
         }
 
         btnQuickDone.setOnClickListener {
-            lifecycleScope.launch {
-                val repo = TimeRepository.getInstance(applicationContext)
-                val lastLog = repo.getLastLog()
-                if (lastLog?.type == WorkLog.TYPE_IN) {
-                    repo.insertLogoutWithMidnightSplit(lastLog.timestamp, effectiveDisconnectTime, lastLog.ssid, false)
-                }
-                terminateCountdownInService()
-                viewModel.refreshData(0, -1)
-                activeProactiveDialog?.dismiss()
-            }
+            submitPendingLogout(disconnectTime)
         }
 
         micBtn.setOnClickListener {
@@ -305,26 +286,21 @@ class MainActivity : AppCompatActivity() {
 
         btnSparaCustom.setOnClickListener {
             val reason = inputNote.text.toString().trim().ifEmpty { getString(R.string.proactive_label_other).substringBefore(":") }
-            lifecycleScope.launch {
-                val repo = TimeRepository.getInstance(applicationContext)
-                val lastLog = repo.getLastLog()
-                if (lastLog?.type == WorkLog.TYPE_IN) {
-                    repo.insertLog(WorkLog(type = WorkLog.TYPE_OUT_AUTO, timestamp = effectiveDisconnectTime, ssid = lastLog.ssid, comment = reason))
-                }
-                terminateCountdownInService()
-                viewModel.refreshData(0, -1)
-                activeProactiveDialog?.dismiss()
-            }
+            submitPendingLogout(disconnectTime, reason)
         }
 
         activeProactiveDialog?.show()
     }
 
-    private fun terminateCountdownInService() {
-        val stopIntent = Intent(applicationContext, com.dinatid.arbetslogg.service.WiFiService::class.java).apply {
-            action = "TERMINATE_LOGOUT_SEQUENCE"
+    private fun submitPendingLogout(disconnectTime: Long, comment: String? = null) {
+        if (WiFiService.isRunning) {
+            val intent = Intent(this, WiFiService::class.java)
+                .setAction(WiFiService.ACTION_COMPLETE_PENDING_LOGOUT)
+                .putExtra(WiFiService.EXTRA_DISCONNECT_TIME, disconnectTime)
+                .putExtra(WiFiService.EXTRA_LOGOUT_COMMENT, comment)
+            startService(intent)
         }
-        startService(stopIntent)
+        activeProactiveDialog?.dismiss()
     }
 
     private fun checkIntentForTabRedirection(intent: Intent?) {
