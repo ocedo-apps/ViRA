@@ -2,11 +2,14 @@ package com.dinatid.arbetslogg.ui
 
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
+import android.provider.Settings
+import androidx.core.view.isVisible
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -73,6 +76,8 @@ class DashboardFragment : Fragment() {
         val cardPermissionWarning = view.findViewById<View>(R.id.cardPermissionWarning)
         val txtPermissionWarningMsg = view.findViewById<TextView>(R.id.txtPermissionWarningMsg)
         val btnFixPermissions = view.findViewById<Button>(R.id.btnFixPermissions)
+        val btnEnableLocation = view.findViewById<Button>(R.id.btnEnableLocation)
+        val btnBatterySettings = view.findViewById<Button>(R.id.btnBatterySettings)
         
         val clockCircle = view.findViewById<View>(R.id.clockCircle)
 
@@ -99,12 +104,9 @@ class DashboardFragment : Fragment() {
             start()
         }
 
-        btnFixPermissions.setOnClickListener {
-            val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = android.net.Uri.fromParts("package", requireContext().packageName, null)
-            }
-            startActivity(intent)
-        }
+        btnFixPermissions.setOnClickListener { openAppSettings() }
+        btnEnableLocation.setOnClickListener { openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS) }
+        btnBatterySettings.setOnClickListener { openSettings(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
 
         btnPrevDay.setOnClickListener {
             selectedDateOffset--
@@ -295,18 +297,23 @@ class DashboardFragment : Fragment() {
                 rightParams.weight = state.goalRightWeight
                 goalRightSpace.layoutParams = rightParams
 
-                // --- BEHÖRIGHETSKONTROLL (VISUELL) ---
-                if (state.isLocationPermissionMissing || state.isNotificationPermissionMissing) {
-                    cardPermissionWarning.visibility = View.VISIBLE
-                    val msg = when {
-                        state.isLocationPermissionMissing && state.isNotificationPermissionMissing -> getString(R.string.warning_permission_both)
-                        state.isLocationPermissionMissing -> getString(R.string.warning_permission_location)
-                        else -> getString(R.string.warning_permission_notifications)
-                    }
-                    txtPermissionWarningMsg.text = msg
-                } else {
-                    cardPermissionWarning.visibility = View.GONE
+                val issues = buildList {
+                    if (state.isLocationPermissionMissing) add(getString(R.string.warning_permission_location))
+                    if (state.isBackgroundLocationPermissionMissing) add(getString(R.string.warning_background_location))
+                    if (state.isLocationDisabled) add(getString(R.string.warning_location_disabled))
+                    if (state.isBatteryOptimizationEnabled) add(getString(R.string.warning_battery_optimization))
+                    if (state.isNotificationPermissionMissing) add(getString(R.string.warning_permission_notifications))
                 }
+                cardPermissionWarning.isVisible = issues.isNotEmpty()
+                txtPermissionWarningMsg.text = issues.joinToString("\n")
+                btnFixPermissions.isVisible = state.isLocationPermissionMissing ||
+                    state.isBackgroundLocationPermissionMissing || state.isNotificationPermissionMissing
+                btnFixPermissions.setText(
+                    if (state.isBackgroundLocationPermissionMissing) R.string.btn_background_location
+                    else R.string.btn_fix_permissions
+                )
+                btnEnableLocation.isVisible = state.isLocationDisabled
+                btnBatterySettings.isVisible = state.isBatteryOptimizationEnabled
 
                 val smartMode = prefsShared.getInt("smart_help_mode", 1)
 
@@ -317,6 +324,20 @@ class DashboardFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun openSettings(action: String) {
+        try {
+            startActivity(Intent(action))
+        } catch (_: ActivityNotFoundException) {
+            openAppSettings()
+        }
+    }
+
+    private fun openAppSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = android.net.Uri.fromParts("package", requireContext().packageName, null)
+        })
     }
 
     override fun onResume() {

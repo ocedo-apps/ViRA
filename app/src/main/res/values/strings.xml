@@ -110,11 +110,17 @@
     <string name="report_no_logs">Inga loggade pass.</string>
     <string name="btn_add_workplace">LÄGG TILL</string>
 
-    <string name="warning_permission_title">Behörigheter saknas! ⚠️</string>
+    <string name="warning_permission_title">Inställningar för Wi-Fi-vakten</string>
     <string name="warning_permission_location">Appen behöver \"Plats\" för att kunna se ditt Wi-Fi och logga tid automatiskt.</string>
     <string name="warning_permission_notifications">Appen behöver \"Aviseringar\" för att visa status och skicka påminnelser.</string>
     <string name="warning_permission_both">Appen behöver behörighet för både \"Plats\" och \"Aviseringar\" för att fungera korrekt.</string>
-    <string name="btn_fix_permissions">ÅTGÄRDA NU</string>
+    <string name="btn_fix_permissions">Öppna appinställningar</string>
+    <string name="warning_background_location">Välj Plats → Tillåt alltid i ViRA:s appinställningar för att Wi-Fi-vakten ska fungera i bakgrunden och kunna starta efter en omstart.</string>
+    <string name="warning_location_disabled">Slå på telefonens platstjänster så att ViRA kan läsa namnet på Wi-Fi-nätverket.</string>
+    <string name="warning_battery_optimization">Undanta ViRA från batterioptimering för att minska risken att Wi-Fi-vakten stoppas när skärmen är släckt.</string>
+    <string name="btn_background_location">Ge platsbehörigheten Tillåt alltid</string>
+    <string name="btn_enable_location">Öppna platsinställningar</string>
+    <string name="btn_battery_settings">Öppna batterioptimering</string>
 
     <string name="warning_auto_revoke_title">Skydda appens behörigheter 🛡️</string>
     <string name="warning_auto_revoke_msg">Android kan automatiskt stänga av appens behörigheter om du inte använder den på ett tag. För att Wi-Fi-inloggningen ska fungera stabilt bör du inaktivera detta.</string>

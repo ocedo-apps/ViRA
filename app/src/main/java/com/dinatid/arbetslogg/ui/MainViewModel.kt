@@ -5,12 +5,14 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Color
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.dinatid.arbetslogg.R
 import com.dinatid.arbetslogg.WorkLog
 import com.dinatid.arbetslogg.data.TimeRepository
+import com.dinatid.arbetslogg.service.WifiTracking
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,7 +31,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshData(selectedDateOffset: Int, wifiCountdownSeconds: Int) {
         viewModelScope.launch {
-            val hasLocation = ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            val hasLocation = WifiTracking.hasFineLocation(context)
+            val hasBackgroundLocation = WifiTracking.hasBackgroundLocation(context)
+            val isLocationEnabled = WifiTracking.isLocationEnabled(context)
+            val ignoresBatteryOptimizations = context.getSystemService(PowerManager::class.java)
+                .isIgnoringBatteryOptimizations(context.packageName)
             val hasNotifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
             } else true
@@ -279,6 +285,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 toggleStatusText = toggleStatusTextStr,
                 toggleStatusColor = toggleStatusColor,
                 isLocationPermissionMissing = !hasLocation,
+                isBackgroundLocationPermissionMissing = !hasBackgroundLocation,
+                isLocationDisabled = !isLocationEnabled,
+                isBatteryOptimizationEnabled = !ignoresBatteryOptimizations,
                 isNotificationPermissionMissing = !hasNotifications
             )
         }
@@ -521,5 +530,8 @@ data class MainUiState(
     val toggleStatusColor: Int = Color.GRAY,
     val isCurrentlyIn: Boolean = false,
     val isLocationPermissionMissing: Boolean = false,
+    val isBackgroundLocationPermissionMissing: Boolean = false,
+    val isLocationDisabled: Boolean = false,
+    val isBatteryOptimizationEnabled: Boolean = false,
     val isNotificationPermissionMissing: Boolean = false
 )
